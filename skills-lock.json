@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "quarto-authoring": {
+      "commit": "da510d6b5fe0a0a93190426f13cc1342a5451a1a",
+      "computedHash": "ea23ceb3855b942e139e654fca10d295655cccaba506b06a8950b3ebfb8de4e4",
+      "skillPath": "quarto/quarto-authoring/SKILL.md",
+      "source": "posit-dev/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
