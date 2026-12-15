@@ -1,7 +1,8 @@
 ---
 title: "Computational model of aesthetics"
 description: >-
-  Aesthetic preferences as a policy for sampling perceptual-prior gradients.
+  How aesthetic preferences might emerge as an agent learns where to look
+  to train a perceptual prior.
 ---
 
 ::: {#key-ideas .callout-note title="Key ideas"}
@@ -11,150 +12,63 @@ description: >-
   work policy determines which latents the prior should predict. The play
   policy learns where to look from work trajectories, giving more weight to
   trajectories with larger prior-loss gradient norms.
-- In an initial card-draw experiment where the agent directly senses each card’s
-  label, liking—the probability of drawing a card during play—generally
-  increased with work exposure, but a random hyperparameter search found neither
-  the hypothesized inverted-U peak nor faster prior convergence than a work-only
-  control.
 :::
 
 ## What counts as a preference?
 
-An agent looking at a painting can return its gaze to a detail or move on.
-Both choices affect what it sees next. The hypothesis is that a repeatable
-preference for one choice over the other can emerge from training the policy
-that collects experience for perceptual learning. The model is about choices:
-it does not require a stimulus to carry a beauty score or the agent to register
-how much it learned after each glance.
+A viewer looking at a painting might return to a face or turn to the landscape
+behind it. If the viewer consistently returns to the face when given that
+choice, the model treats that tendency as a preference. The hypothesis is that
+such preferences can emerge as an agent learns to seek out observations that
+help it train its perceptual prior. The agent need not assign a beauty score
+to the face or measure how much it learns from each glance.
 
-In the [partially observable environment](pomdp-rl.qmd), a learned
-[perceptual encoder](perceptual-representations.qmd) maps input $x_t$ to a
-latent $z_t$. Both policies select movement and attention using $z_t$ and a
-memory $h_t$ of earlier experience. The **work policy** pursues task return.
-The **play policy** learns where to look to estimate the prior’s loss gradient
-under the work policy.
+In a [partially observable environment](pomdp-rl.qmd), the agent’s
+[perceptual encoder](perceptual-representations.qmd) maps each input $x_t$ to a
+latent representation $z_t$. Two policies use $z_t$ and a memory $h_t$ of past
+experience to choose how to move and where to direct attention. The **work
+policy** seeks to maximize task return. The **play policy** seeks to reduce
+the variance of the estimated gradient of the prior’s loss under the work
+policy.
 
-The [efficient encoding
-account](perceptual-representations.qmd#efficient-encoding) motivates fitting a
-normalized prior $R_\theta(z)$ to the encoder's outputs.
-The prior is meant to fit the distribution of latents encountered under the work
-policy. Sampling with the play policy changes how the prior gradient is
-estimated, not which distribution the prior should fit.
+The [efficient encoding account](perceptual-representations.qmd#efficient-encoding)
+motivates fitting a normalized prior $R_\theta(z)$ to the distribution of
+latents the agent encounters during work. Play changes how the agent estimates
+the gradient, not which distribution the prior should learn.
 
 ## Primary candidate: behavioral network optimization
 
-In this application of [behavioral network optimization
-(BNO)](behavioral-network-optimization.qmd), the target network is the
-perceptual prior.
+In [behavioral network optimization (BNO)](behavioral-network-optimization.qmd),
+the play policy learns to sample trajectories that contribute large gradients
+to a target network’s update. Here the target network is the perceptual prior.
 
-For a realized trajectory
-$\tau$ with latent sequence $z_{1:T}$, define
+For a trajectory $\tau$ with latent sequence $z_{1:T}$, define the prior’s
+mean loss and its gradient as
 $$
 L_\theta(\tau)=-\frac{1}{T}\sum_{t=1}^T\log R_\theta(z_t),\qquad
 G_\theta(\tau)=\nabla_\theta L_\theta(\tau).
 $$ {#eq-trajectory-loss-gradient}
-The prior scores each latent without conditioning on history; the samples
-need not be independent. Differentiate with respect to the **prior parameters**,
-holding the trajectory fixed. Average the per-step gradient vectors before taking their
-norm: two glances can each produce a large gradient yet largely cancel in the
-trajectory mean.
+The prior scores each latent without conditioning on earlier observations,
+even though successive latents may be correlated. The derivative is taken
+with respect to the prior parameters $\theta$, holding the trajectory fixed.
 
-When fitting the play policy by [weighted trajectory log-likelihood],
-each work trajectory's gradient norm $\|G_\theta(\tau)\|_2$ weights the
-log-likelihood of its entire action sequence. The [network
-update](behavioral-network-optimization.qmd#eq-defensive-network-gradient)
-combines importance-weighted work and play trajectories to estimate the prior
-gradient under the work policy. The encoder and work policy are held fixed
-during each prior update, so its target is the distribution of latents under
-the current task behavior.
+To train the play policy, BNO maximizes the [weighted trajectory log-likelihood]
+of actions taken during work. A single weight, $\|G_\theta(\tau)\|_2$, applies
+to the entire action sequence. The order of operations matters: BNO averages
+the per-step gradients before taking the norm. Two glances that produce large
+gradients in opposite directions can therefore contribute little to the
+trajectory’s weight.
+
+To [update the prior](behavioral-network-optimization.qmd#eq-defensive-network-gradient),
+BNO combines trajectories from work and play. Importance weights correct for
+the difference between this mixture and the work distribution. The encoder
+and work policy stay fixed during each update, but the distribution the prior
+must learn can change between updates as either one learns.
 
 [weighted trajectory log-likelihood]:
   behavioral-network-optimization.qmd#eq-weighted-trajectory-log-likelihood
 
-An alternative [reverse-KL model](aesthetics-reverse-kl.qmd) fits the
-distribution of individual latents instead. It gives each observed latent an
-intrinsic reward; neither that reward nor its density-ratio estimator is
-required by BNO.
-
-## Testing the model
-
-With the encoder, work policy, and prior checkpoint held fixed, does sampling
-with the fitted play policy alongside the work policy reduce the variance of the
-prior gradient estimate relative to the same number of work trajectories alone?
-A separate behavioral test is whether the play policy’s predicted gaze choices
-match observed preferences. Success on the sampling test alone would not
-establish the aesthetic hypothesis.
-
-### Mere exposure: Card draws
-
-In a meta-analysis of human studies, @montoya2017 found that liking for visual
-stimuli rose with repetition and then fell. The card experiment tests two
-hypotheses:
-
-1. **Preference.** For some BNO hyperparameter settings, a quadratic fitted to
-   mean liking as a function of work exposure rises and then falls within the
-   observed exposure range.
-2. **Prior convergence.** BNO will need fewer fitted card draws than the
-   work-only control to reach the same mean prior-loss threshold under the
-   work distribution.
-
-**Manipulating exposure.** At each step the agent draws one card with
-replacement and directly senses its label.
-Work and play each use a distribution over the deck that does not depend on
-previous draws. The experimenter fixes the work distribution, assigning cards
-different draw probabilities. A card’s assigned probability controls its
-expected exposure; its measured exposure is the number of times it was
-actually drawn during work. Some cards have zero work probability but remain
-available during play, providing the zero-exposure baseline. Because the
-work distribution also determines which cards train the play policy, the
-liking curve describes preference under this sampling schedule, not the
-effect of repetition at a fixed work probability.
-
-**Learning the prior.** The observed label is $z_t$ in
-@eq-trajectory-loss-gradient. The prior $R_\theta$ learns the distribution
-of labels drawn during work. BNO fits the play distribution
-from work trajectories weighted by their prior-loss gradient norms, then
-updates the prior from the importance-weighted mixture of work and play.
-
-**Measuring liking.** A card’s liking is the probability that the trained play
-policy draws it on the next draw. Group cards by their observed work exposure
-count $x$. For each count, average the play probabilities of the cards in that
-group to obtain mean liking.
-
-**Searching for an exposure–liking curve.** For each hyperparameter setting
-with at least three distinct observed counts, fit $q(x)=ax^2+bx+c$ to the
-group means by least squares, giving each count equal weight. A setting meets
-the preference criterion if $a<0$ and the vertex $-b/(2a)$ lies strictly
-between the smallest and largest observed counts. Plot the group means
-alongside the fit to show how closely the observed preferences follow it.
-
-**Measuring convergence.** Start BNO and the work-only control from the same
-prior checkpoint and keep the work distribution fixed. A **fitted card
-draw** is a draw in a trajectory used to estimate the prior gradient. For
-BNO, count the draws in both work and play trajectories used in the
-importance-weighted estimate. For the control, count the draws in work
-trajectories used in its prior gradient estimate. Draws used only to fit the
-play policy do not count. Give both methods the same fitted-draw budget and
-record how many fitted draws each needs to reach the prior-loss threshold.
-
-**Initial results.** In a rough first random hyperparameter search, liking was
-observed to generally increase with work exposure across every search and
-held-out run (@fig-card-exposure-liking). The hypothesized inverted-U was not
-found: none of the 96 search runs or 40 held-out preference runs produced a
-downward-opening quadratic fit with an interior peak. Faster prior convergence
-was also not found: on held-out seeds, none of the selected BNO settings reached
-the prior-loss threshold in fewer mean fitted card draws than its matched
-work-only control, even before counting BNO’s separate play-training draws.
-
-![Mean play probability (liking) by observed work exposure count for a randomly
-selected held-out run shown alongside its least-squares quadratic fit. Liking
-increases across the observed exposure range without an interior
-peak.](figures/card-exposure-liking.svg){#fig-card-exposure-liking
-fig-alt="Scatter plot of 29 exposure-group mean liking values across observed
-work exposures from 0 to 125, with an upward-opening quadratic fit rising from
-about 0.012 to 0.051 and no interior peak."}
-
-## References
-
-::: {#refs}
-:::
+An alternative [reverse-KL model](aesthetics-reverse-kl.qmd) uses a single
+latent rather than a whole trajectory as its sampling unit. It assigns each
+observed latent an intrinsic reward based in part on a ratio of latent
+densities. BNO requires neither this reward nor an estimate of that ratio.
